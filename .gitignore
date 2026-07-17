@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual Environment
+venv/
+
+# Environment Variables
+.env
+
+# VS Code
+.vscode/
+
+# Python Cache
+.pytest_cache/
+
+# Model Files
+models/engine/*.engine
+models/onnx/*.onnx
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
