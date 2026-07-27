@@ -1,0 +1,4 @@
+cupy-cuda12x
+av
+opencv-python
+numpy
