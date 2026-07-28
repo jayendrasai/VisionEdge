@@ -2,6 +2,13 @@ import cupy as cp
 import numpy as np
 import cv2
 from PIL import Image
+from ultralytics import YOLO
+
+model = YOLO("yolov8n.pt")
+
+num_classes = len(model.names)
+
+cpu_color_map = np.full((num_classes * 3,), 128, dtype=np.uint8)
 
 class GPUAnnotator:
     """
@@ -46,6 +53,10 @@ class GPUAnnotator:
                         (y - y1 < thickness) || (y2 - y < thickness)) {
                         
                         int c_id = class_ids[i];
+
+                        if(c_id < 0 || c_id >= 80){
+                           c_id = 0;
+                        }
                         int idx = (y * width + x) * 3;
                         frame[idx] = color_map[c_id * 3 + 0];     
                         frame[idx + 1] = color_map[c_id * 3 + 1]; 
@@ -111,9 +122,14 @@ class GPUAnnotator:
         )
         
         # 2. Draw Labels
+        num_classes = len(self.gpu_color_map) // 3
         for i in range(num_boxes):
             x1, y1 = int(boxes_array[i][0]), int(boxes_array[i][1])
             c_id = int(class_ids_array[i])
+
+            if c_id < 0 or c_id >= num_classes:
+              print(f"Warning: Invalid class ID {c_id} detected. Defaulting to 0.")
+              c_id = 0
             
             # Fetch RGB from CPU copy to avoid async device-to-host read
             r, g, b = int(self.gpu_color_map[c_id*3]), int(self.gpu_color_map[c_id*3+1]), int(self.gpu_color_map[c_id*3+2])

@@ -1,4 +1,19 @@
+# --- Pod A2: Video & GPU Processing (Your current stack) ---
 cupy-cuda12x
 av
 opencv-python
 numpy
+
+# --- Pod A1: AI Inference & Model Prep (Bhumika's stack) ---
+ultralytics
+torch
+onnx
+tensorrt
+
+# --- Pod B: Backend & Streaming (Gaurav's stack) ---
+fastapi
+uvicorn
+aiortc
+pynvml
+python-jose
+passlib
