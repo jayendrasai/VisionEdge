@@ -3,6 +3,7 @@ import numpy as np
 import cv2
 from PIL import Image
 from ultralytics import YOLO
+from video_processing.annotation import BaseAnnotator
 
 model = YOLO("yolov8n.pt")
 
@@ -10,7 +11,7 @@ num_classes = len(model.names)
 
 cpu_color_map = np.full((num_classes * 3,), 128, dtype=np.uint8)
 
-class GPUAnnotator:
+class GPUAnnotator(BaseAnnotator):
     """
     Stateful GPU Annotation Engine.
     Compiles CUDA kernels and allocates static memory maps on initialization.
