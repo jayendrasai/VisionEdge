@@ -1,95 +1,85 @@
-import av
 import cv2
 from google.colab.patches import cv2_imshow
 import cupy as cp
-import numpy as np
+import sys
 import time
 from pathlib import Path
+from IPython.display import clear_output
 
+# 1. Define ROOT and inject it into Python's path FIRST
+ROOT = Path("/content/VisionEdge_backup")
+if str(ROOT) not in sys.path:
+    sys.path.append(str(ROOT))
 
-import sys
-import os
+# Import your newly modularized components
 from ai_model.inference.detector import Detector
 from video_processing.draw_boxes import GPUAnnotator
+from video_processing.pyav_decoder import PyAVDecoder
+from video_processing.frame_processor import FrameProcessor
 
 ROOT = Path("/content/VisionEdge_backup")
+
 class VideoPipeline:
     def __init__(self, model_path, video_path):
         print("Initializing Pipeline...")
+        
+        # 1. Initialize AI Model
         self.detector = Detector(model_path)
-        self.annotator = GPUAnnotator(thickness=3)
-        self.video_path = video_path
-
-        #self.class_name_to_id = {"person": 0, "car": 2, "bus": 5}
+        
+        # 2. Build Class Map
         self.class_name_to_id = {
             name: idx for idx, name in self.detector.model.names.items()
         }
-
-
-    def _parse_detections_for_gpu(self, detections):
-        """Converts Bhumika's list of dicts into CuPy arrays for your Annotator."""
-        if not detections:
-            return cp.array([]), cp.array([]), []
-
-        boxes = []
-        class_ids = []
-        labels = []
-
-        for det in detections:
-            boxes.append(det["bbox"])
-            # Map the string name back to an integer for your color map
-            c_id = self.class_name_to_id.get(det["class"], 80) # Default to 80 (gray) if unknown
-            class_ids.append(c_id)
-            labels.append(f"{det['class']} {det['confidence']:.2f}")
-
-        return cp.array(boxes, dtype=cp.float32), cp.array(class_ids, dtype=cp.int32), labels
+        
+        # 3. Initialize Modules
+        self.decoder = PyAVDecoder(video_path)
+        self.processor = FrameProcessor(self.class_name_to_id)
+        self.annotator = GPUAnnotator(thickness=3)
 
     def process_stream(self):
-        print(f"Opening video stream: {self.video_path}")
-        container = av.open(self.video_path)
-        stream = container.streams.video[0]
+        print("Starting video stream processing...")
+        self.decoder.open()
 
-        for frame in container.decode(stream):
+        while True:
             start_time = time.time()
 
-            # 1. Decode frame to CPU numpy array (PyAV standard output)
-            img_np = frame.to_ndarray(format='bgr24')
-
-            # 2. Run AI Inference
-            # We only want the detections, we ignore her CPU-annotated frame
-            detections, _ = self.detector.detect(img_np)
-
-            # 3. Format data for the GPU
-            boxes_cp, class_ids_cp, labels = self._parse_detections_for_gpu(detections)
-
-            # 4. Transfer the raw frame to GPU VRAM
-            gpu_frame = cp.array(img_np)
-
-            print(cp.asnumpy(class_ids_cp))
-            print(cp.max(class_ids_cp))
-            #print(model.names)
-            #print(len(model.names))
-
-            # 5. Apply your Zero-Copy CUDA Annotations
-            annotated_gpu_frame = self.annotator.annotate(gpu_frame, boxes_cp, class_ids_cp, labels)
-
-            # 6. Bring back to CPU for display (just for local testing)
-            final_frame = cp.asnumpy(annotated_gpu_frame)
-
-            fps = 1.0 / (time.time() - start_time)
-            cv2.putText(final_frame, f"FPS: {fps:.1f}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
-            #cv2.imshow("VisionEdge Pipeline", final_frame)
-            cv2_imshow(final_frame)
-
-            if cv2.waitKey(1) & 0xFF == ord('q'):
+            # 1. Get Frame from Decoder
+            img_np = self.decoder.get_next_frame()
+            if img_np is None:
+                print("End of video stream.")
                 break
 
-        cv2.destroyAllWindows()
+            # 2. Run AI Inference
+            detections, _ = self.detector.detect(img_np)
+
+            # 3. Format Data using Frame Processor
+            boxes_cp, class_ids_cp, labels = self.processor.parse_detections_for_gpu(detections)
+
+            # 4. Transfer to GPU VRAM
+            gpu_frame = cp.array(img_np)
+
+            # 5. Apply Annotations (Zero-Copy)
+            annotated_gpu_frame = self.annotator.annotate(gpu_frame, boxes_cp, class_ids_cp, labels)
+
+            # 6. Bring back to CPU for display
+            final_frame = cp.asnumpy(annotated_gpu_frame)
+
+            # Calculate and display FPS
+            fps = 1.0 / (time.time() - start_time)
+            cv2.putText(final_frame, f"FPS: {fps:.1f}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
+            
+            clear_output(wait=True)
+            # Display frame
+            cv2_imshow(final_frame)
+
+            # if cv2.waitKey(1) & 0xFF == ord('q'):
+            #     break
+
+        self.decoder.release()
+        #cv2.destroyAllWindows()
 
 if __name__ == "__main__":
-    # Ensure you have a sample video in your data/videos/ folder
     MODEL_PATH = ROOT / "models" / "yolov8n.pt"
-    #VIDEO_PATH = ROOT / "data" / "videos" / "sample_traffic.mp4"
     VIDEO_PATH = "sample_traffic.mp4"
 
     pipeline = VideoPipeline(str(MODEL_PATH), str(VIDEO_PATH))
